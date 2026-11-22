@@ -355,22 +355,198 @@ const COLOR_MAP = {
     'term-err': getCssColor('term-err', '#f62626')
 };
 
+function parseLineSegments(htmlLine) {
+    const regex = /<span class=['"]([^'"]+)['"]>(.*?)<\/span>|([^<]+)/g;
+    const segments = [];
+    let match;
+    while ((match = regex.exec(htmlLine)) !== null) {
+        if (match[1]) {
+            segments.push({ text: match[2], color: COLOR_MAP[match[1]] || COLOR_MAP.default });
+        } else if (match[3]) {
+            segments.push({ text: match[3], color: COLOR_MAP.default });
+        }
+    }
+    return segments;
+}
 
+function renderOffscreenTerminal() {
+    //deep green-black CRT phosphor base
+    tCtx.fillStyle = '#030b05'
+    tCtx.fillRect(0, 0, textCanvas.width, textCanvas.height);
+
+    tCtx.font = '28px "VT323", "Courier New", monospace';
+    tCtx.textBaseline = 'top';
+
+    const startX = 64;
+    const startY = 42;
+    const lineHeight = 30;
+
+    tCtx.save();
+    tCtx.fillStyle = '#38c76a';
+    tCtx.shadowColor = '#38c76a';
+    tCtx.shadowBlur = 12;
+    tCtx.fillText('ARCH MAINFRAME v6.8.9 (c) Blabla // HYPERLAND', startX, startY);
+    tCtx.restore();
+
+    const visibleLines = bootSequence.slice(0, currentLine + 1);
+
+    VisibleLines.forEach((line, idx) => {
+        const segments = parseLineSegments(line);
+        let x = startX;
+        const y = startY + (idx + 2) * lineHeight;
+        const isLastLine = idx === currentLine;
+        let charsRemaining = isLastLine ? currentChar : 9999;
+
+        segments.forEach((seg) => {
+            if (charsRemaining <= 0) return;
+            const slice = seg.text.slice(0, charsRemaining);
+            charsRemaining -= slice.length;
+
+            tCtx.save();
+            tCtx.fillStyle = seg.color;
+            tCtx.shadowColor = seg.color;
+            tCtx.fillText(slice, x, y);
+            tCtx.restore();
+
+            tCtx.save();
+            tCtx.fillStyle = '#dcffe4';
+            tCtx.globalAlpha = 0.45;
+            tCtx.fillText(slice, x, y);
+            tCtx.restore();
+
+            tCtx.fillStyle = seg.color;
+            tCtx.fillText(slice, x, y);
+
+            x += tCtx.measureText(slice).width;
+        });
+
+        if (isLastLIne && cursorVisible) {
+            tCtx.save();
+            tCtx.fillStyle = COLOR_MAP.default;
+            tCtx.shadowColor = COLOR_MAP.default;
+            tCtx.shadowBlur = 14;
+            tCtx.fillRect(x + 4, y + 4, 13, 22);
+            tCtx.restore();
+        }
+    });
+}
+
+//cursor blink 500ms
+setInterval(() => {
+    cursorVisible = !cursorVisible;
+}, 500);
 
 //typewriter efffect function
 function typeTerminal() {
     if (currentLine < bootSequence.length) {
-        const textToPrint = bootSequence.slice(0, currentLine + 1).join('\n');
-        terminalScreen.innerHTML = textToPrint + "<span class='terminal-cursor'></span>";
-
-        terminalScreen.innerHTML = textToPrint + "<span class='terminal-cursor'></span>";
-
-        currentLine++;
-
-        const delay = Math.random() * 300 + 100;
-        setTimeout(typeTerminal, delay);
+        const plainLength = bootSequence[currentLine].replace(/<[^>]*>/g, '').length;
+        if (currentChar < plainLength) {
+            currentChar += 2;
+            setTimeout(typeTerminal, 18);
+        } else {
+            currentLine++;
+            currentChar = 0;
+            const delay = Math.random() * 180 + 60;
+            setTimeout(typeTerminal, delay);
+        }
     }
 }
+
+//raw WebGL CRT Shader(This part especially given BY AI)
+const gl = crtCanvas.getContext('webgl');
+
+const vsSource = `
+    attribute vec2 a_pos;
+    varying vec2 v_uv;
+    void main() {
+        v_uv = a_pos * 0.5 + 0.5;
+        v_uv.y = 1.0 - v_uv.y;
+        gl_Position = vec4(a_pos, 0.0, 1.0);
+        }
+`;
+
+const fsSource = `
+    precision highp float;
+    varying vec2 v_uv;
+    uniform sampler2D u_tex;
+    uniform vec2 u_res;
+    uniform float u_time;
+
+    // Convex CRT Barrel Distortion
+    vec2 curveUV(vec2 uv) {
+        vec2 c = uv * 2.0 - 1.0;
+        c *= 1.0 + dot(c, c) * vec2(0.13, 0.16);
+        return c * 0.5 + 0.5;
+    }
+
+    float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+    }
+
+    void main() {
+        vec2 uv = curveUV(v_uv);
+
+        // Black glass outside curved tube bounds
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+            gl_FragColor = vec4(0.01, 0.015, 0.01, 1.0);
+            return;
+        }
+
+        // Edge-weighted Chromatic Aberration (RGB Split)
+        vec2 distFromCenter = uv - 0.5;
+        float caStrength = 0.0025 + dot(distFromCenter, distFromCenter) * 0.014;
+        vec2 caOffset = distFromCenter * caStrength;
+
+        float r = texture2D(u_tex, uv + caOffset).r;
+        float g = texture2D(u_tex, uv).g;
+        float b = texture2D(u_tex, uv - caOffset).b;
+        vec3 col = vec3(r, g, b);
+
+        // Multi-tap Phosphor Halation / Bloom
+        vec3 bloom = vec3(0.0);
+        vec2 px = 2.5 / u_res;
+        bloom += texture2D(u_tex, uv + vec2(-px.x, 0.0)).rgb;
+        bloom += texture2D(u_tex, uv + vec2( px.x, 0.0)).rgb;
+        bloom += texture2D(u_tex, uv + vec2(0.0, -px.y)).rgb;
+        bloom += texture2D(u_tex, uv + vec2(0.0,  px.y)).rgb;
+        bloom += texture2D(u_tex, uv + vec2(-px.x, -px.y)).rgb;
+        bloom += texture2D(u_tex, uv + vec2( px.x,  px.y)).rgb;
+        col += (bloom / 6.0) * 0.55;
+
+        // Ambient green phosphor glass glow in center
+        float centerGlow = exp(-dot(distFromCenter * 1.6, distFromCenter * 1.6));
+        col += vec3(0.01, 0.07, 0.03) * centerGlow;
+
+        // Curved Horizontal Scanlines + Aperture Grille
+        float scanline = 0.82 + 0.18 * sin(uv.y * u_res.y * 1.35);
+        float grille = 0.90 + 0.10 * sin(uv.x * u_res.x * 3.14159);
+        col *= scanline * grille;
+
+        // Rolling CRT hum bar & subtle signal flicker
+        float rollBar = smoothstep(0.0, 0.18, fract(uv.y - u_time * 0.08));
+        col *= 0.94 + 0.06 * rollBar;
+        col *= 0.97 + 0.03 * sin(u_time * 45.0);
+
+        // Analog transport noise
+        float grain = (hash(uv * u_res + u_time) - 0.5) * 0.035;
+        col += grain;
+
+        // Deep tube corner vignette
+        vec2 vigUV = uv * (1.0 - uv.yx);
+        float vig = pow(vigUV.x * vigUV.y * 18.0, 0.32);
+        col *= clamp(vig, 0.0, 1.0);
+
+        gl_FragColor = vec4(col, 1.0);
+    }
+`;
+
+function compileShader(type, source) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, source);
+    gl.compilerShader(s);
+    return s;
+}
+
 
 //scrooling=typing thing
 const observer = new IntersectionObserver((entries) => {
