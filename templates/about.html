@@ -4,9 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>About</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='about.css', v=2) }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='about.css', v=3) }}">
+    <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
 </head>
-<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
 <body>
 
     <section class="hero-section">
@@ -390,7 +390,7 @@ function renderOffscreenTerminal() {
 
     const visibleLines = bootSequence.slice(0, currentLine + 1);
 
-    VisibleLines.forEach((line, idx) => {
+    visibleLines.forEach((line, idx) => {
         const segments = parseLineSegments(line);
         let x = startX;
         const y = startY + (idx + 2) * lineHeight;
@@ -405,6 +405,7 @@ function renderOffscreenTerminal() {
             tCtx.save();
             tCtx.fillStyle = seg.color;
             tCtx.shadowColor = seg.color;
+            tCtx.shadowBlur = 16;
             tCtx.fillText(slice, x, y);
             tCtx.restore();
 
@@ -420,7 +421,7 @@ function renderOffscreenTerminal() {
             x += tCtx.measureText(slice).width;
         });
 
-        if (isLastLIne && cursorVisible) {
+        if (isLastLine && cursorVisible) {
             tCtx.save();
             tCtx.fillStyle = COLOR_MAP.default;
             tCtx.shadowColor = COLOR_MAP.default;
@@ -543,16 +544,61 @@ const fsSource = `
 function compileShader(type, source) {
     const s = gl.createShader(type);
     gl.shaderSource(s, source);
-    gl.compilerShader(s);
+    gl.compileShader(s);
     return s;
 }
 
+const prog = gl.createProgram();
+gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, vsSource));
+gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, fsSource));
+gl.linkProgram(prog);
+gl.useProgram(prog);
+
+// Fullscreen
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
+const aPos = gl.getAttribLocation(prog, 'a_pos');
+gl.enableVertexAttribArray(aPos);
+gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+// sampler2D texture
+const uTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, uTex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+const uResLoc = gl.getUniformLocation(prog, 'u_res');
+const uTimeLoc = gl.getUniformLocation(prog, 'u_time');
+
+function resizeCrt() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    crtCanvas.width = crtCanvas.clientWidth * dpr;
+    crtCanvas.height = crtCanvas.clientHeight * dpr;
+    gl.viewport(0, 0, crtCanvas.width, crtCanvas.height);
+    gl.uniform2f(uResLoc, crtCanvas.width, crtCanvas.height);
+}
+
+window.addEventListener('resize', resizeCrt);
+
+function renderCrtLoop(now) {
+    renderOffscreenTerminal();
+    gl.bindTexture(gl.TEXTURE_2D, uTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, textCanvas);
+    gl.uniform1f(uTimeLoc, now * 0.001);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    requestAnimationFrame(renderCrtLoop);
+}
 
 //scrooling=typing thing
 const observer = new IntersectionObserver((entries) => {
     if (entries[0].isIntersecting && !terminalStarted) {
         terminalStarted = true;
+        resizeCrt();
         typeTerminal();
+        requestAnimationFrame(renderCrtLoop);
     }
 }, { threshold: 0.5 });
 
