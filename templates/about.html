@@ -4,18 +4,44 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>About</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='about.css', v=3) }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='about.css', v=4) }}">
     <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
 </head>
 <body>
 
     <section class="hero-section">
     <div class="portrait-wrapper" id="hover-container">
-        <img src="{{ url_for('static', filename='ascii-art_dixit.png') }}" class="bottom-layer">
+        <img src="{{ url_for('static', filename='ascii-art_dixit.png') }}" class="bottom-layer" alt="ASCII portrait">
 
-        <img src="{{ url_for('static', filename='digicam.jpg') }}" class="top-layer" id="reveal-image">
+        <svg class="top-layer" id="liquid-svg" aria-hidden="true">
+            <defs>
+                <filter id="liquid-goo" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
+                    <feGaussianBlur in="SourceGraphic" stdDeviation="14" result="blur" />
+                    <feColorMatrix in="blur" mode="matrix"
+                        values="1 0 0 0 0
+                                0 1 0 0 0
+                                0 0 1 0 0
+                                0 0 0 28 -11" result="goo" />
+                    <feTurbulence type="fractalNoise" baseFrequency="0.014" numOctaves="2" seed="7" result="noise" />
+                    <feDisplacementMap in="goo" in2="noise" scale="18" xChannelSelector="R" yChannelSelector="G" />
+                </filter>
+
+                <mask id="liquid-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">
+                    <rect widht="100%": height="100%": fill="black": />
+                    <g id="blob-group" filter="url(#liquid-goo)"></g>
+                </mask>
+            </defs>
+
+            <image
+                href="{{ url_for('static', filename='digicam.jpg') }}"
+                width="100%"
+                height="100%"
+                preserveAspectRatio="xMidYMid slice"
+                mask="url(#liquid-mask)"
+            />
+        </svg>
     </div>
-    </section>
+</section>
     
     <section class="bento-section">
         <div class="photo-column">
@@ -260,48 +286,127 @@
     </script>
     
     <script>
+/*Liquid metaball+parallax*/
+(function () {
     const container = document.getElementById('hover-container');
-    const revealImg = document.getElementById('reveal-image');
+    const bottomImg = container?.querySelector('.bottom-layer');
+    const svg = document.getElementById('liquid-svg');
+    const gooFilter = document.getElementById('liquid-goo');
+    const liquidMask = document.getElementById('liquid-mask');
+    const blobGroup = document.getElementById('blob-group');
+    if (!container || !bottomImg || !svg || !blobGroup) return;
 
-    let targetX = -100;
-    let targetY = -100;
-    let currentX1 = -100;
-    let currentY1 = -100;
-    let currentX2 = -100;
-    let currentY2 = -100;
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const reduceMotion = window.matchMedia(' (prefers-reduced-motion: reduce)');
+    const BLOB_COUNT = 10;
 
-    container.addEventListener('mousemove', (e) => {
-        const rect = container.getBoundingClientRect();
-        targetX = ((e.clientX - rect.left) / rect.width) * 100;
-        targetY = ((e.clientY - rect.top) / rect.height) * 100;
-    });
-
-    container.addEventListener('mouseleave', () => {
-        targetX = -100;
-        targetY = -100;
-    });
-
-    function animate() {
-        // Formula: current = current + (target - current) * speed
-        currentX1 += (targetX - currentX1) * 0.04; 
-        currentY1 += (targetY - currentY1) * 0.04;
-        currentX2 += (targetX - currentX2) * 0.12;
-        currentY2 += (targetY - currentY2) * 0.12;
-
-        revealImg.style.setProperty('--x1', `${currentX1}%`);
-        revealImg.style.setProperty('--y1', `${currentY1}%`);
-        revealImg.style.setProperty('--x2', `${currentX2}%`);
-        revealImg.style.setProperty('--y2', `${currentY2}%`);
-
-        requestAnimationFrame(animate);
+    const blobs = [];
+    for (let i = 0; i < BLOB_COUNT; i++) {
+        const c = document.createElementNS(SVG_NS, 'circle');
+        c.setAttribute('fill', 'white');
+        c.setAttribute('r', '0');
+        blobGroup.appendChild(c);
+        blobs.push({ x: 0, y:0, baseR: 84 - i * 6, el: c});
     }
 
-    animate();
+    let rect = container.getBoundingClientRect();
+    let w = 1, h = 1;
+    let tx = 0, ty = 0;
+    let sizeT = 0, size = 0;
+    let rxT = 0, ryT = 0, rx = 0, ry = 0;
+    let wasHidden = true;
 
-    const mapBox = document.getElementById('map-box');
-    mapBox.addEventListener('click', () => {
-        mapBox.classList.toggle('zoomed');
-    });
+    function measure() {
+        rect = container.getBoundingClientRect();
+        w = container.clientWidth || rect.width || 1;
+        h = container.clientHeight || rect.height || 1;
+        svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+        gooFilter.setAttribute('width', w);
+        gooFilter.setAttribute('height', h);
+        liquidMask.setAttribute('width', w);
+        liquidMask.setAttribute('height', h);
+    }
+
+    measure();
+    if (!bottomImg.complete) bottomImg.addEventListener('load', measure, { once: true });
+    addEventListener('resize', measure, { passive: true });
+    addEventListener('scroll', measure, { passive: true });
+
+    function aim(e) {
+        const p = (e.touches && e.touches[0]) ? e.touches[0] : e;
+        if (!p || !rect.width || !rect.height) return;
+        const nx = (p.clientX - rect.left) / rect.width;
+        const ny = (p.clientY - rect.top) / rect.height;
+
+        tx = nx * w;
+        ty = ny * h;
+        sizeT = 1;
+
+        if (wasHidden) {
+            blobs.forEach((b) => { b.x = tx; b.y = ty; });
+            wasHidden = false;
+        }
+
+        if (!reduceMotion.matches) {
+            ryT = (nx - 0.5) * 6;
+            rxT = -(ny - 0.5) * 4;
+        }
+    }
+
+    function hide() {
+        sizeT = 0;
+        rxT = 0;
+    }
+
+    container.addEventListener('pointerenter', (e) => { measure(); aim(e); });
+    container.addEventListener('pointermove', aim, { passive: true });
+    container.addEventListener('pointerdown', aim, { passive: true });
+    container.addEventListener('pointerleave', hide);
+    container.addEventListener('pointercancel', hide);
+    container.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') hide(); });
+
+    const ease = (from, to, halfLife, dt) =>
+        from + (to - from) * (1 - Math.pow(0.5, dt / halfLife));
+
+    let last = performance.now();
+
+    function frame(now) {
+        const dt = Math.min((now - last) / 1000, 0.05);
+        last = now;
+        const t = now * 0.001;
+
+        size = ease(size, sizeT, sizeT > size ? 0.08 : 0.14, dt);
+        rx = ease(rx, rxT, 0.40, dt);
+        ry = ease(ry, ryT, 0.40, dt);
+
+        container.style.setProperty('--rx', rx.toFixed(2) + 'deg');
+        container.style.setProperty('--ry', ry.toFixed(2) + 'deg');
+
+        if (size < 0.005 && sizeT === 0) {
+            if (!wasHidden) {
+                blobs.forEach((b) => b.el.setAttribute('r', '0'));
+                wasHidden = true;
+            }
+        } else {
+            blobs[0].x = ease(blobs[0].x, tx, 0.032, dt);
+            blobs[0].y = ease(blobs[0].y, ty, 0.032, dt);
+            for (let i = 1; i < BLOB_COUNT; i++) {
+                blobs[i].x = ease(blobs[i].x, blobs[i - 1].x, 0.028, dt);
+                blobs[i].y = ease(blobs[i].y, blobs[i - 1].y, 0.028, dt);
+            }
+
+            for (let i = 0; i < BLOB_COUNT; i++) {
+                const b = blobs[i];
+                const pulse = reduceMotion.matches ? 0 : Math.sin(t * 2.2 + i * 0.7) * 3.5;
+                b.el.setAttribute('cx', b.x.toFixed(1));
+                b.el.setAttribute('cy', b.y.toFixed(1));
+                b.el.setAttribute('r', Math.max(0, (b.baseR + pulse) * size).toFixed(1));
+            }
+        }
+        requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+})();
 
 //terminal crt part
 const terminalScreen = document.getElementById('terminal-screen');
