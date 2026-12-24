@@ -16,19 +16,30 @@ body {
     justify-content: center;
     overflow: hidden;
     padding: clamp(16px, 5vw, 64px);
+    background: #000;
     isolation: isolate;
 }
 
-.hero-section::before {
+.hero-section::after {
     content: "";
     position: absolute;
-    inset: 0;
-    z-index: -1;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 16vh;
+    z-index: 3;
     pointer-events: none;
-    background:
-        radial-gradient(58% 52% at 50% 42%, rgba(255,255,225,0.08), transparent 70%),
-        radial-gradient(95% 65% at 50% 108%, rgba(255,255,255,0.05), transparent 70%);
+    background: linear-gradient(to bottom, transparent, #0a0a0a);
 }
+
+    #matrix-bg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 0;
+        pointer-events: none;
+    }
 
 
 
@@ -37,35 +48,10 @@ body {
     width: fit-content;
     max-width: 100%;
     margin: 0;
-    border-radius: 6px;
-    overflow: hidden;
-    background: #000;
     cursor: crosshair;
     touch-action: pan-y;
-    box-shadow: 0 40px 90px -30px rgba(0,0,0,0.95),
-                0 0 0 1px rgba(255,255,255,0.06);
-
-    transform: perspective(1400px)
-                rotateX(var(--rx, 0deg))
-                rotateY(var(--ry, 0deg));
-    transition: box-shadow 0.6s ease;
 }
 
-.portrait-wrapper:hover {
-    box-shadow: 0 60px 130px -30px rgba(0,0,0,1),
-                0 0 0 1px rgba(255,255,255,0.14),
-                0 0 100px -20px rgba(255,255,255,0.10);
-}
-
-.portrait-wrapper::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-    background: linear-gradient(to top, rgba(0,0,0,0.45), transparent 38%),
-                radial-gradient(125% 105% at 50% 35%, transparent 48%, rgba(0,0,0,0.55) 100%);
-}
 
 .bottom-layer {
     position: relative;
@@ -77,13 +63,15 @@ body {
     max-height: 84svh;
     max-width: min(96vw, 820px);
     object-fit: cover;
-    filter: grayscale(0.35) contrast(1.06) saturate(0.85) brightness(0.95);
-    transition: filter 0.7s ease, transform 1s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.portrait-wrapper:hover .bottom-layer {
-    filter: grayscale(0.6) contrast(1.12) brightness(0.68);
-    transform: scale(1.025);
+    mix-blend-mode: lighten;
+    mask-image: 
+        linear-gradient(to right, transparent, black 12%, black 88%, transparent),
+        linear-gradient(to bottom, transparent, black 10%, black 88%, transparent);
+    mask-composite: intersect;
+    -webkit-mask-image:
+        linear-gradient(to right, transparent, black 12%, black 88%, transparent),
+        linear-gradient(to bottom, transparent, black 10%, black 88%, transparent);
+    -webkit-mask-composite: source-in;
 }
 
 .top-layer {
@@ -97,9 +85,6 @@ body {
     transition: transform 1s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.portrait-wrapper:hover .top-layer {
-    transform: scale(1.025);
-}
 
 @media (prefers-reduced-motion: reduce) {
     .portrait-wrapper { transform: none; }

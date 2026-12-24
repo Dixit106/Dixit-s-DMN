@@ -10,6 +10,7 @@
 <body>
 
     <section class="hero-section">
+        <canvas id="matrix-bg" aria-hidden="true"></canvas>
     <div class="portrait-wrapper" id="hover-container">
         <img src="{{ url_for('static', filename='ascii-art_dixit.png') }}" class="bottom-layer" alt="ASCII portrait">
 
@@ -286,6 +287,53 @@
     </script>
     
     <script>
+        /*Live matrix rain bg*/
+        (function () {
+            const hero = document.querySelector('.hero-section');
+            const c = document.getElementById('matrix-bg');
+            if (!hero || !c) return;
+
+            const ctx = c.getContext('2d');
+            const chars = '0123456789';
+            const fontSize = 16;
+            let drops = [];
+
+            function resizeMatrix() {
+                c.width = hero.clientWidth;
+                c.height = hero.clientHeight;
+                const cols = Math.floor(c.width / fontSize);
+                drops = Array.from({ length: cols }, () => Math.random() * -40);
+            }
+
+            resizeMatrix();
+            addEventListener('resize', resizeMatrix, { passive: true });
+
+            let last = 0;
+            function drawMatrix(now) {
+                requestAnimationFrame(drawMatrix);
+                if (now - last < 55) return;
+                last = now;
+
+                ctx.fillStyle = 'rgba(0,0,0,0.08)';
+                ctx.fillRect(0,0,c.width, c.height);
+
+                ctx.font = `${fontSize}px monospace`;
+                for (let i = 0; i < drops.length; i++) {
+                    const ch = chars[Math.floor(Math.random() * chars.length)];
+                    const y = drops[i] * fontSize;
+
+                    ctx.fillStyle = Math.random() > 0.96 ? '#6dff8f' : '#0f5c24';
+                    ctx.fillText(ch, i * fontSize, y);
+
+                    if (y > c.height && Math.random() > 0.975) {
+                        drops[i] = 0;
+                    }
+                    drops[i]++;
+                }
+            }
+
+            requestAnimationFrame(drawMatrix);
+        })();
 /*Liquid metaball+parallax*/
 (function () {
     const container = document.getElementById('hover-container');
